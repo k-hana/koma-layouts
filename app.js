@@ -10,10 +10,10 @@
 const GROUPS = [["all", "すべて"], ["1", "全面"], ["2", "二分割"], ["3", "三分割"], ["4", "四分割"], ["5", "五分割"],
   ["6", "六分割"], ["7", "七分割"], ["8", "八分割"], ["other", "その他"]];
 const SHAPES = [["all", "すべて"], ["rect", "長方形"], ["slant", "斜め"]];
-const RATIO_LABEL = { portrait: "3x4", tall: "9x16", square: "1x1", wide: "16x9", cinematic: "21x9" };
+const RATIO_LABEL = { portrait: "3x4", tall: "9x16", manga: "1x1.41", square: "1x1", wide: "16x9", cinematic: "21x9" };
 
 const state = {
-  data: null, ratio: "portrait", group: "all", shape: "all", q: "", current: null,
+  data: null, ratio: "tall", group: "all", shape: "all", q: "", current: null,
   pageWidth: 2000, margin: 48, guide: false,
   images: new Map(), // "layoutId:コマ番号" → { url, name }
 };
