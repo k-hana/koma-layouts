@@ -16,6 +16,7 @@ const state = {
   data: null, ratio: "tall", group: "all", shape: "all", q: "", current: null,
   pageWidth: 2000, margin: 48, guide: false,
   images: new Map(), // "layoutId:コマ番号" → { url, name }
+  target: null, // 選んでいるコマの番号（⌘V で貼る先）
 };
 const $ = (id) => document.getElementById(id);
 const el = (tag, attrs = {}, ...kids) => {
@@ -126,6 +127,7 @@ function renderChips(id, items, key) {
 
 // ── 選んだコマ割り ─────────────────────────────────────────────────────────
 function select(layout) {
+  if (state.current !== layout) state.target = null;
   state.current = layout;
   history.replaceState(null, "", `#${encodeURIComponent(layout.id)}`);
   renderGrid();
@@ -209,6 +211,61 @@ function placeFiles(files, startAt = 0) {
   renderDetail();
 }
 
+/** コマを選ぶ（⌘V で貼る先）。もう一度押すと選ぶのをやめる。 */
+function selectKoma(i) {
+  state.target = state.target === i ? null : i;
+  renderDetail();
+}
+
+/** 貼る先: 選んでいるコマ、無ければ絵の無い最初のコマ、それも無ければ 1 コマ目。 */
+function pasteTarget() {
+  const n = state.current.panels.length;
+  if (state.target !== null && state.target < n) return state.target;
+  for (let i = 0; i < n; i++) if (!state.images.has(imgKey(i))) return i;
+  return 0;
+}
+
+/** ⌘V／Ctrl+V: クリップボードの画像（ほかのアプリでコピーした絵）を選んでいるコマに置く。 */
+document.addEventListener("paste", (e) => {
+  if (!state.current) return;
+  const t = e.target;
+  if (t instanceof HTMLElement && (t.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(t.tagName))) return;
+  const item = [...(e.clipboardData?.items ?? [])].find((x) => x.kind === "file" && x.type.startsWith("image/"));
+  if (!item) return;
+  const file = item.getAsFile();
+  if (!file) return;
+  e.preventDefault();
+  const i = pasteTarget();
+  state.target = i;
+  setImage(i, file);
+  renderDetail();
+});
+
+/** 選んだコマの操作（画像を選ぶ・絵を外す）。 */
+function komaControls(layout, rects) {
+  const n = layout.panels.length;
+  const t = state.target;
+  const chips = el("div", { class: "chips", role: "group", "aria-label": "コマを選ぶ" },
+    ...layout.panels.map((_, i) => el("button", {
+      type: "button", class: "chip", "aria-pressed": String(t === i), on: { click: () => selectKoma(i) },
+    }, `コマ ${i + 1}${state.images.has(imgKey(i)) ? "・絵あり" : ""}`)));
+  const has = t !== null && t < n && state.images.has(imgKey(t));
+  return el("div", { class: "komactl" },
+    el("p", { class: "hint" }, "コマを選んで ⌘V（Ctrl+V）を押すと、コピーした絵をそのコマに貼れます（コマを選んでいなければ、絵の無い最初のコマに入ります）。"),
+    chips,
+    t !== null && t < n
+      ? el("div", { class: "row" },
+        el("button", { type: "button", class: "btn", on: { click: () => pickFile(t) } }, `画像を選ぶ（コマ ${t + 1}・${rects[t].w}×${rects[t].h}）`),
+        has ? el("button", { type: "button", class: "btn sub", on: { click: () => removeImage(t) } }, "このコマの絵を外す") : "")
+      : el("p", { class: "hint" }, "コマを押すか、上のボタンでコマを選んでください。"));
+}
+
+function removeImage(i) {
+  const im = state.images.get(imgKey(i));
+  if (im) { URL.revokeObjectURL(im.url); state.images.delete(imgKey(i)); }
+  renderDetail();
+}
+
 function pickFile(i) {
   const input = el("input", { type: "file", accept: "image/*" });
   input.addEventListener("change", () => { if (input.files?.[0]) { setImage(i, input.files[0]); renderDetail(); } });
@@ -227,7 +284,8 @@ function preview(layout, rects) {
     const clip = svg("clipPath", { id: `clip-${i}` });
     clip.append(svg("polygon", { points: r.flat.map((v) => v.join(",")).join(" ") })); // 回転前の形（箱と一緒に回す）
     defs.append(clip);
-    const g = svg("g", { class: "koma", tabindex: 0, role: "button", "aria-label": `コマ ${i + 1} に画像をアップロード` });
+    const isTarget = state.target === i;
+    const g = svg("g", { class: `koma${isTarget ? " target" : ""}`, tabindex: 0, role: "button", "aria-pressed": String(isTarget), "aria-label": `コマ ${i + 1} を選ぶ（Enter で画像を選ぶ）` });
     g.append(svg("polygon", { points, fill: "#ffffff" }));
     const im = state.images.get(imgKey(i));
     let image = null;
@@ -251,7 +309,7 @@ function preview(layout, rects) {
       t.textContent = String(i + 1);
       g.append(t);
     }
-    g.append(svg("polygon", { class: "edge", points, fill: "none", stroke: "var(--koma)", "stroke-width": sw, "stroke-linejoin": "round" }));
+    g.append(svg("polygon", { class: "edge", points, fill: "none", stroke: isTarget ? "var(--accent)" : "var(--koma)", "stroke-width": isTarget ? sw * 3 : sw, "stroke-linejoin": "round" }));
     // 絵のあるコマはドラッグで位置を動かし、ホイールで拡大縮小する（Studio と同じ向き・同じ範囲）。動かさずに離せばクリック
     g.addEventListener("pointerdown", (e) => {
       if (!im || e.button !== 0) return;
@@ -275,13 +333,13 @@ function preview(layout, rects) {
         g.removeEventListener("pointermove", move);
         g.removeEventListener("pointerup", up);
         g.removeEventListener("pointercancel", up);
-        if (moved) renderDetail(); else pickFile(i);
+        if (moved) renderDetail(); else selectKoma(i);
       };
       g.addEventListener("pointermove", move);
       g.addEventListener("pointerup", up);
       g.addEventListener("pointercancel", up);
     });
-    g.addEventListener("click", () => { if (!im) pickFile(i); });
+    g.addEventListener("click", () => { if (!im) selectKoma(i); });
     g.addEventListener("wheel", (e) => {
       if (!im) return;
       e.preventDefault();
@@ -351,8 +409,9 @@ function renderDetail() {
   pv.addEventListener("drop", (e) => { e.preventDefault(); pv.classList.remove("drop-on"); placeFiles([...(e.dataTransfer?.files ?? [])]); });
   box.replaceChildren(
     el("h2", {}, layout.id),
-    el("p", { class: "hint" }, `${layout.panels.length} コマ。対象のコマをクリックして画像をアップロードするか、画像ファイルをコマにドラッグすると、そのコマに絵が表示されます（画像はこのブラウザの中だけで表示し、どこにも送りません）。何枚かまとめてドラッグすると、ファイル名の koma-1・koma-2 … の番号のコマに入ります。`),
+    el("p", { class: "hint" }, `${layout.panels.length} コマ。コマを押すと選びます。選んだコマに ⌘V（Ctrl+V）で画像を貼るか、「画像を選ぶ」か、画像ファイルをコマにドラッグすると、そのコマに絵が表示されます（画像はこのブラウザの中だけで表示し、どこにも送りません）。何枚かまとめてドラッグすると、ファイル名の koma-1・koma-2 … の番号のコマに入ります。`),
     pv,
+    komaControls(layout, rects),
     imageControls(layout),
     el("div", { class: "row" },
       numberInput("ページ幅 px", "pageWidth", 400, 6000, 100),

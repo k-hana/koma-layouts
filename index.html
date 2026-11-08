@@ -39,7 +39,7 @@ input[type="number"] { width: 88px; }
 .filter { display: flex; gap: 8px; align-items: baseline; }
 .flabel { flex: none; color: var(--muted); font-size: 12px; min-width: 3.5em; }
 .layout { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
-@media (min-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr) 420px; align-items: start; } .detail { position: sticky; top: 12px; } }
+@media (min-width: 900px) { .layout { grid-template-columns: minmax(0, 1fr) 420px; align-items: start; } .detail { position: sticky; top: 12px; max-height: calc(100dvh - 24px); overflow-y: auto; overscroll-behavior: contain; } }
 .grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(104px, 1fr)); gap: 10px; }
 .tile { font: inherit; display: flex; flex-direction: column; gap: 4px; align-items: center; padding: 6px; border: 1px solid var(--line); border-radius: 10px; background: var(--panel); color: var(--ink); cursor: pointer; }
 .tile:hover { border-color: var(--accent); }
@@ -59,6 +59,7 @@ input[type="number"] { width: 88px; }
 .btn.sub { background: var(--panel); color: var(--ink); border-color: var(--line); font-weight: 400; }
 .btn:disabled { opacity: .5; cursor: default; }
 .imgctl { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
+.komactl { border-top: 1px solid var(--line); margin-top: 6px; padding-top: 6px; }
 .imgrow { display: flex; flex-wrap: wrap; gap: 4px 10px; align-items: center; margin: 4px 0; font-size: 13px; }
 .imgrow label { display: flex; align-items: center; gap: 6px; }
 .imgrow input[type="range"] { width: 120px; }
@@ -73,7 +74,7 @@ footer { max-width: 1200px; margin: 0 auto; padding: 16px; color: var(--muted); 
 <body>
 <header>
   <h1>コマ割り一覧</h1>
-  <p class="lead">コマ割りを選ぶと、各コマにぴったりの白紙 PNG（コマ下絵）を ZIP でダウンロードできます。描いた絵は、対象のコマをクリックしてアップロードするか、画像ファイルをコマにドラッグすると、コマに表示して並びを確かめられます（画像はこのブラウザの中だけで表示し、どこにも送りません）。</p>
+  <p class="lead">コマ割りを選ぶと、各コマにぴったりの白紙 PNG（コマ下絵）を ZIP でダウンロードできます。描いた絵は、コマを選んで ⌘V（Ctrl+V）で貼るか、「画像を選ぶ」か、画像ファイルをコマにドラッグすると、コマに表示して並びを確かめられます。（画像はこのブラウザの中だけで表示し、どこにも送りません）。</p>
   <div class="bar">
     <label>ページの形
       <select id="ratio">
