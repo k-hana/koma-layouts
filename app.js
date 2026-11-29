@@ -139,29 +139,30 @@ function select(layout) {
 const imgKey = (i) => `${state.current.id}:${i}`;
 
 /**
- * 置いた絵。Studio と同じ値を持つ（同じ値を Studio のページ編集に入れれば同じに見える）:
- * zoom＝拡大（1 がコマいっぱい・それ以外は 絵の幅＝コマの幅×拡大）・ox / oy＝ずらし（コマの幅・高さに対する %）・rot＝回転（度）。
- * 位置（background-position）は中央のまま。
+ * 置いた絵。Studio のコマの画像と同じ値を持つ（同じ値を Studio のページ編集に入れれば同じに見える・2026-11-15 からカセット・ADR 0095）:
+ * left / top / width / height＝箱（コマの箱に対する %）・rot＝回転（度・箱の中心で回す）。絵は箱の中に縦横比を保って置く（contain）。
+ * 箱の縦横比はいつも絵の縦横比に合わせる（拡大・縮小は箱ごと同じ比で伸び縮みする）。
  */
 function setImage(i, file) {
   if (!file || !file.type.startsWith("image/")) return;
   const old = state.images.get(imgKey(i));
   if (old) URL.revokeObjectURL(old.url);
-  const im = { url: URL.createObjectURL(file), name: file.name, iw: 0, ih: 0, zoom: 1, ox: 0, oy: 0, rot: 0 };
+  const im = { url: URL.createObjectURL(file), name: file.name, iw: 0, ih: 0, left: 0, top: 0, width: 100, height: 100, rot: 0 };
   state.images.set(imgKey(i), im);
   const panel = state.current.panels[i];
   const probe = new Image();
   probe.onload = () => {
     im.iw = probe.naturalWidth; im.ih = probe.naturalHeight;
-    // 下絵どおりの大きさなら、余白がちょうどコマの外に出るように置く（Studio の fitKomaImage と同じ）
-    const fit = fitKomaImage(panel, im.iw, im.ih);
-    if (fit) Object.assign(im, fit);
+    // 下絵どおりの大きさなら、余白がちょうどコマの外に出るように置く（Studio の fitKomaImage と同じ）。ほかはコマいっぱい
+    Object.assign(im, fitKomaImage(panel, im.iw, im.ih) ?? coverBox(panel, im.iw, im.ih));
     renderDetail();
   };
   probe.src = im.url;
 }
 
-/** packages/comic-engine/src/layout/komaFit.ts の写し。下絵（外接矩形＋余白）と縦横比が合う絵なら拡大とずらしを返す。 */
+const round2 = (v) => Math.round(v * 100) / 100;
+
+/** packages/comic-engine/src/layout/komaFit.ts の写し。下絵（外接矩形＋余白）と縦横比が合う絵なら、その矩形に重なる箱（コマの箱に対する %）を返す。 */
 function fitKomaImage(panel, iw, ih) {
   if (panel.rotation || iw <= 0 || ih <= 0) return null;
   const { W, H } = pageSize();
@@ -173,23 +174,40 @@ function fitKomaImage(panel, iw, ih) {
   if (Math.abs(iw / ih - rw / rh) / (rw / rh) > 0.01) return null;
   const b = panelBox(panel, W, H);
   if (b.w <= 0 || b.h <= 0) return null;
-  let zoom = rw / b.w;
-  if (Math.abs(zoom - 1) < 1e-4) zoom = 1.0001;
-  const dw = b.w * zoom, dh = (dw * ih) / iw;
-  const ox = ((minX - m - (b.x + (b.w - dw) / 2)) / b.w) * 100, oy = ((minY - m - (b.y + (b.h - dh) / 2)) / b.h) * 100;
-  return { zoom: Math.round(zoom * 10000) / 10000, ox: Math.round(ox * 100) / 100, oy: Math.round(oy * 100) / 100 };
+  return {
+    left: round2(((minX - m - b.x) / b.w) * 100), top: round2(((minY - m - b.y) / b.h) * 100),
+    width: round2((rw / b.w) * 100), height: round2((rh / b.h) * 100),
+  };
 }
 
-/** Studio と同じ置き方（packages/comic-engine/src/render/panelImage.ts の写し・位置は中央）。 */
-function imagePlacement(box, im) {
-  if (!im.iw || !im.ih) return { x: box.x, y: box.y, w: box.w, h: box.h };
-  let w, h;
-  if (im.zoom === 1) { const k = Math.max(box.w / im.iw, box.h / im.ih); w = im.iw * k; h = im.ih * k; }
-  else { w = box.w * im.zoom; h = (w * im.ih) / im.iw; }
-  return { x: box.x + (box.w - w) / 2 + (im.ox / 100) * box.w, y: box.y + (box.h - h) / 2 + (im.oy / 100) * box.h, w, h };
+/** コマいっぱい（Studio の「コマいっぱいに合わせる」と同じ）: 絵がコマを覆う大きさの箱を、まん中に置く。 */
+function coverBox(panel, iw, ih) {
+  const { W, H } = pageSize();
+  const b = panelBox(panel, W, H);
+  if (!iw || !ih || b.w <= 0 || b.h <= 0) return { left: 0, top: 0, width: 100, height: 100 };
+  const a = iw / ih, pa = b.w / b.h;
+  const width = a >= pa ? (100 * a) / pa : 100, height = a >= pa ? 100 : (100 * pa) / a;
+  return { left: round2((100 - width) / 2), top: round2((100 - height) / 2), width: round2(width), height: round2(height) };
 }
-const ZOOM_MIN = 0.3, ZOOM_MAX = 5;      // Studio の拡大の入力欄と同じ
-const OFFSET_LIMIT = 150;                // Studio のずらしの範囲と同じ（コマに対する ±150%）
+
+/** 箱を中心のまま k 倍する（縦横比はそのまま）。 */
+function scaleBox(im, k) {
+  const cx = im.left + im.width / 2, cy = im.top + im.height / 2;
+  const width = im.width * k, height = im.height * k;
+  return { left: round2(cx - width / 2), top: round2(cy - height / 2), width: round2(width), height: round2(height) };
+}
+
+/** Studio と同じ置き方（ComicPageView の箱・TrackView の contain）。box はコマの箱（ページ px）。 */
+function imagePlacement(box, im) {
+  const x = box.x + (im.left / 100) * box.w, y = box.y + (im.top / 100) * box.h;
+  const w0 = (im.width / 100) * box.w, h0 = (im.height / 100) * box.h;
+  if (!im.iw || !im.ih) return { x, y, w: w0, h: h0 };
+  const a = im.iw / im.ih;
+  const w = Math.min(w0, h0 * a), h = w / a;
+  return { x: x + (w0 - w) / 2, y: y + (h0 - h) / 2, w, h };
+}
+const ZOOM_MIN = 0.3, ZOOM_MAX = 5;      // 箱の幅（コマの幅に対する倍率）の範囲
+const OFFSET_LIMIT = 300;                // 箱の位置の範囲（コマに対する ±300%）
 const clampNum = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 const fmt1 = (v) => (Math.abs(v) < 0.05 ? 0 : v).toFixed(1); // -0.0 と出さない
 
@@ -316,7 +334,7 @@ function preview(layout, rects) {
       e.preventDefault();
       g.setPointerCapture(e.pointerId);
       const unit = s.getBoundingClientRect().width / W; // 画面の 1px あたりのページ px
-      const sx = e.clientX, sy = e.clientY, ox0 = im.ox, oy0 = im.oy;
+      const sx = e.clientX, sy = e.clientY, ox0 = im.left, oy0 = im.top;
       const rad = (-b.rot * Math.PI) / 180;
       let moved = false;
       const move = (ev) => {
@@ -324,9 +342,9 @@ function preview(layout, rects) {
         if (!moved && Math.hypot(dxs, dys) < 4) return;
         moved = true;
         const dx = dxs * Math.cos(rad) - dys * Math.sin(rad), dy = dxs * Math.sin(rad) + dys * Math.cos(rad); // 箱の向きに直す
-        // 絵ごとずらす（拡大していなくても、どの向きにも動く）
-        im.ox = Math.round(clampNum(ox0 + (dx / (b.w * unit)) * 100, -OFFSET_LIMIT, OFFSET_LIMIT) * 100) / 100;
-        im.oy = Math.round(clampNum(oy0 + (dy / (b.h * unit)) * 100, -OFFSET_LIMIT, OFFSET_LIMIT) * 100) / 100;
+        // 箱ごと動かす（どの向きにも動く）
+        im.left = round2(clampNum(ox0 + (dx / (b.w * unit)) * 100, -OFFSET_LIMIT, OFFSET_LIMIT));
+        im.top = round2(clampNum(oy0 + (dy / (b.h * unit)) * 100, -OFFSET_LIMIT, OFFSET_LIMIT));
         image.place();
       };
       const up = () => {
@@ -343,7 +361,8 @@ function preview(layout, rects) {
     g.addEventListener("wheel", (e) => {
       if (!im) return;
       e.preventDefault();
-      im.zoom = Math.round(clampNum(im.zoom * (e.deltaY < 0 ? 1.05 : 1 / 1.05), ZOOM_MIN, ZOOM_MAX) * 100) / 100;
+      const z = clampNum((im.width / 100) * (e.deltaY < 0 ? 1.05 : 1 / 1.05), ZOOM_MIN, ZOOM_MAX);
+      Object.assign(im, scaleBox(im, (z * 100) / im.width));
       image.place();
       clearTimeout(g.wheelTimer);
       g.wheelTimer = setTimeout(renderDetail, 300);
@@ -360,7 +379,7 @@ function preview(layout, rects) {
   return s;
 }
 
-/** 絵を置いたコマの拡大・ずらし・回転（Studio のページ編集の「ズーム」「ずらし」「回転」に同じ値を入れれば同じに見える）。 */
+/** 絵を置いたコマの位置・大きさ・回転（Studio のページ編集の画像の位置・大きさ・回転に同じ値を入れれば同じに見える）。 */
 function imageControls(layout) {
   const rows = [];
   layout.panels.forEach((_, i) => {
@@ -370,15 +389,15 @@ function imageControls(layout) {
     rows.push(el("div", { class: "imgrow" },
       el("strong", {}, `コマ ${i + 1}`),
       el("label", {}, "拡大", el("input", {
-        type: "range", min: ZOOM_MIN, max: ZOOM_MAX, step: 0.05, value: im.zoom, "aria-label": `コマ ${i + 1} の拡大`,
-        on: { input: (e) => set({ zoom: Number(e.target.value) }) },
-      }), el("span", { class: "num" }, im.zoom.toFixed(2))),
+        type: "range", min: ZOOM_MIN, max: ZOOM_MAX, step: 0.05, value: im.width / 100, "aria-label": `コマ ${i + 1} の拡大`,
+        on: { input: (e) => set(scaleBox(im, (Number(e.target.value) * 100) / im.width)) },
+      }), el("span", { class: "num" }, (im.width / 100).toFixed(2))),
       el("label", {}, "回転", el("input", {
         type: "range", min: -180, max: 180, step: 1, value: im.rot, "aria-label": `コマ ${i + 1} の回転`,
         on: { input: (e) => set({ rot: Number(e.target.value) }) },
       }), el("span", { class: "num" }, `${im.rot}°`)),
-      el("span", { class: "num" }, `ずらし ${fmt1(im.ox)}% ${fmt1(im.oy)}%`),
-      el("button", { type: "button", class: "btn sub small", on: { click: () => set({ zoom: 1, ox: 0, oy: 0, rot: 0 }) } }, "コマいっぱいに戻す"),
+      el("span", { class: "num" }, `位置 ${fmt1(im.left)}% ${fmt1(im.top)}%・大きさ ${fmt1(im.width)}% × ${fmt1(im.height)}%`),
+      el("button", { type: "button", class: "btn sub small", on: { click: () => set({ ...coverBox(layout.panels[i], im.iw, im.ih), rot: 0 }) } }, "コマいっぱいに戻す"),
       ...(fitKomaImage(layout.panels[i], im.iw, im.ih)
         ? [el("button", { type: "button", class: "btn sub small", on: { click: () => set({ ...fitKomaImage(layout.panels[i], im.iw, im.ih), rot: 0 }) } }, "下絵どおりに戻す")]
         : []),
